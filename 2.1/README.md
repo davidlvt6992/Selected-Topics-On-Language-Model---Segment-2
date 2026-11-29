@@ -147,10 +147,27 @@ python lab-2-1-scaling-laws.py --model-sweep
 **Question:** What does the loss do as the model grows with the token count held fixed? Does it keep improving at the same rate?
 
 **Answer:**
-The loss shows persistent decreasing trend as model grows in parameters.
-We started with a model size of 50_000_000, and we increased by a chosen ratio of 3 each iteration.
-We saw the greatest improvement by the second iteration (1.5e8 -> 4.5e8) with 0.16~ loss decrease.
-Subsequent iterations showed decreasing trend but at a slower rate (0.13~, 0.11~ and 0.05~) as model size increased.
+The loss shows almost persistent decreasing trend as model grows in parameters : 
+
+"""""
+
+5  N=5.000e+07  D=2.000e+10  C=6.000e+18  loss=2.8615
+ 
+6  N=1.256e+08  D=2.000e+10  C=1.507e+19  loss=2.8854
+
+7  N=3.155e+08  D=2.000e+10  C=3.786e+19  loss=2.7435
+
+8  N=7.924e+08  D=2.000e+10  C=9.509e+19  loss=2.5995
+
+9  N=1.991e+09  D=2.000e+10  C=2.389e+20  loss=2.5022
+
+10  N=5.000e+09  D=2.000e+10  C=6.000e+20  loss=2.4023
+
+""""""
+
+Our starting model size is 50_000_000 and our final model size is 2 decades greater - 5_000_000_000.
+We saw the greatest improvement by the forth iteration (3.155e+08 -> 7.924e+08) with 0.14~ loss decrease.
+Subsequent iterations showed decreasing trend but at a slower rate - 0.10~, as model size increased.
 As expected as model size grows, marginal loss improvement would decrease, and we might see an increase in the loss as 
 model could potentially overfit on the data.
 
@@ -178,12 +195,23 @@ python lab-2-1-scaling-laws.py --data-sweep
 **Question:** What does the loss do as the token count grows with the model held fixed? How does this compare with what you saw in TODO 3?
 
 **Answer:**
-We started with a toke count of 1B, and we increased by a chosen ratio of 3 each iteration.
-Loss remains approximately constant around 2.84–2.87 from 1B to 81B training tokens, then decreases more noticeably to
-2.74 at 243B tokens. 
-Compared with the model-size sweep, which showed a smoother loss decrease from 2.86 to 2.38, this data-size sweep shows weaker improvement over the tested range. 
-Thus, increasing the token count helps overall, but the measured improvement was weaker for smaller models.
+Results : 
+""""
 
+N=1.000e+08  D=1.000e+09  C=6.000e+17  loss=2.8548
+N=1.000e+08  D=2.512e+09  C=1.507e+18  loss=2.8764
+N=1.000e+08  D=6.310e+09  C=3.786e+18  loss=2.8819
+N=1.000e+08  D=1.585e+10  C=9.509e+18  loss=2.8526
+N=1.000e+08  D=3.981e+10  C=2.389e+19  loss=2.8778
+N=1.000e+08  D=1.000e+11  C=6.000e+19  loss=2.7935
+
+""""
+
+Our starting token count is 1_000_000_000 and our final token count is 2 decades greater - 100_000_000_000.
+Loss remains approximately constant around the entire sweep with a noticeable decrease in loss in last token count value.
+Compared with the model-size sweep, which showed a smoother loss decrease from ~2.86 to ~2.4, 
+this data-size sweep shows weaker improvement over the tested range. 
+We'll probably need bigger increase in the data to see good results in smaller models.
 
 ### TODO 5: The limits of one-dimensional sweeps
 
@@ -269,15 +297,15 @@ D_new = 10D -> new data term =  1/10^data_exponent * old data term
 
 Given our fitted parameters :
 
-"irreducible_loss":  1.640838766273987,
+"irreducible_loss":  1.5941487764976014,
 
-"model_coefficient": 256.23921228380266,
+"model_coefficient": 212.27174590208116,
 
-"data_coefficient":  130.1685301158447,
+"data_coefficient":  87.53413621858579,
 
-"model_exponent":    0.31613181144384844,
+"model_exponent":    0.3056834286985956,
 
-"data_exponent":     0.22936221446829738,
+"data_exponent":     0.2090642491347397,
 
 we can conclude that the model term would shrink faster as it's exponent parameter is bigger.
 

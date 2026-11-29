@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.optimize import curve_fit
+from sympy import floor
 
 from scaling_api import SimulatedScalingAPI, compute_budgets
 
@@ -239,14 +240,14 @@ def make_model_sweep(config: Config) -> list[tuple[int, int]]:
         A list of (model_params, training_tokens) pairs, both integers.
     """
     D = config.fixed_tokens_for_model_sweep
+    # C = 2.2e21
     num_sweep = config.num_sweep_points
     max_N, min_N = config.max_model_params, config.min_model_params
     lower_limit_N = min_N
-    assert min_N <= lower_limit_N
-    ratio_step = 3
-    model_sweep_lst = np.array([lower_limit_N * pow(ratio_step, i) for i in range(num_sweep)])
-    assert (model_sweep_lst < max_N).all(), "Some N value exceeds max_N"
-    model_sweep_point = [(int(n),D) for n in model_sweep_lst]
+    upper_limit_N = min(lower_limit_N * 100, max_N)
+    model_sweep_lst = logspace_int(lower_limit_N, upper_limit_N, num_sweep)
+
+    model_sweep_point = [(int(N),D) for N in model_sweep_lst]
     return model_sweep_point
 
 
@@ -272,10 +273,8 @@ def make_data_sweep(config: Config) -> list[tuple[int, int]]:
     num_sweep = config.num_sweep_points
     max_D, min_D = config.max_training_tokens, config.min_training_tokens
     lower_limit_D = min_D
-    assert min_D <= lower_limit_D
-    ratio_step = 3
-    data_sweep_lst = np.array([lower_limit_D * pow(ratio_step, i) for i in range(num_sweep)])
-    assert (data_sweep_lst < max_D).all(), "Some D value exceeds max_D"
+    upper_limit_D = min(lower_limit_D * 100, max_D)
+    data_sweep_lst = logspace_int(lower_limit_D, upper_limit_D, num_sweep)
     data_sweep_point = [(N, int(d)) for d in data_sweep_lst]
     return data_sweep_point
 
@@ -391,8 +390,7 @@ def make_budget_experiment_plan(
     max_D, min_D = config.max_training_tokens, config.min_training_tokens
 
     level_num = 4
-    spread_level = 6
-    assert level_num * spread_level == num_budget_points, "Num of points exceeds num_budget_points"
+    spread_level = num_budget_points // level_num # 24 / 4 = 6 in default config
 
     budget_sum = 0
     levels = np.array(logspace_int(1, 100, num=level_num)) # two decades backwards at most
@@ -404,14 +402,16 @@ def make_budget_experiment_plan(
     ]
 
     for C in C_levels:
-        lower_limit_N = max(min_N, C / (6 * max_D)) # lowest N could be min_N or compute / (6 * highest D)
-        upper_limit_N = min(max_N, C / (6 * min_D)) # highest N could be max_N or compute / (6 * lowest D)
+        lower_limit_N = math.ceil(max(min_N, C / (6 * max_D))) # lowest N could be min_N or compute / (6 * highest D)
+        upper_limit_N = math.floor(min(max_N, C / (6 * min_D))) # highest N could be max_N or compute / (6 * lowest D)
         Ns = logspace_int(lower_limit_N, upper_limit_N, spread_level)
-        Ds = [int(round(C / (6*N))) for N in Ns]
-        assert (min_D <= np.array(Ds)).all() and (np.array(Ds) <= max_D).all(), "Ds have values outside the permitted range."
-        for N, D in zip(Ns, Ds):
-            budget_sum += estimate_training_compute(N, D)
-            points.append((N, D))
+        Ds = [math.floor(C / (6*N)) for N in Ns]
+        for N,D in zip(Ns, Ds):
+            if min_D <= D <= max_D : # need to check D as N is already in approved ranges
+                budget_sum += estimate_training_compute(N, D)
+                points.append((N, D))
+        else : # outside allowed D ranges in config
+            continue
 
     assert budget_sum <= remaining_compute_budget, "budget exceeds available remaining budget"
     return sorted(set(points))
@@ -509,6 +509,14 @@ def fit_scaling_law(runs: list[dict]) -> dict:
 
     E, A, B, alpha, beta = map(float, fitted_params[0])
 
+    print(f"""
+        "irreducible_loss":  {E},
+        "model_coefficient": {A},
+        "data_coefficient":  {B},
+        "model_exponent":    {alpha},
+        "data_exponent":     {beta},
+    """)
+
     return {
         "irreducible_loss":  E,
         "model_coefficient": A,
@@ -542,20 +550,26 @@ def find_compute_optimal_point(
     points_number = config.num_final_grid_points
 
     C = compute_budget
-    lower_limit_N = max(min_N, C / (6 * max_D))  # lowest N could be min_N or compute / (6 * highest D)
-    upper_limit_N = min(max_N, C / (6 * min_D))  # highest N could be max_N or compute / (6 * lowest D)
+    lower_limit_N = math.ceil(max(min_N, C / (6 * max_D)))  # lowest N could be min_N or compute / (6 * highest D)
+    upper_limit_N = math.floor(min(max_N, C / (6 * min_D)))  # highest N could be max_N or compute / (6 * lowest D)
     Ns = logspace_int(lower_limit_N, upper_limit_N, points_number)
-    Ds = [int(round(C / (6*N))) for N in Ns]
-    assert (min_D <= np.array(Ds)).all() and (np.array(Ds) <= max_D).all(), "Ds have values outside the permitted range."
-    loss_dict = {(N,D) : predict_loss(fit, N, D) for N,D in zip(Ns, Ds)}
+    Ds = [math.floor(C / (6*N)) for N in Ns]
+    loss_dict = {}
+    for N,D in zip(Ns, Ds):
+        if min_D <= D <= max_D : # need to check only D as N is already in approved ranges
+            loss_dict[(N, D)] = predict_loss(fit, N, D)
+        else :
+            continue
+
     N_optim, D_optim = min(loss_dict, key=loss_dict.get)
+    C_optim = estimate_training_compute(N_optim, D_optim)
     loss_optim = loss_dict.get((N_optim,D_optim))
 
 
     return {
         "model_params": N_optim,
         "training_tokens": D_optim,
-        "compute_flops": C,
+        "compute_flops": C_optim,
         "predicted_loss": loss_optim
     }
 
