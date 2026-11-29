@@ -216,7 +216,7 @@ def make_warmup_points() -> list[tuple[int, int]]:
         budget_sum += estimate_training_compute(n,d)
 
     assert budget_sum <= 5e21, "plan budget exceeds limit"
-    print(format_number(budget_sum))
+    # print(format_number(budget_sum))
     return points
 
 
