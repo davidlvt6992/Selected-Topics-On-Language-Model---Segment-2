@@ -178,12 +178,38 @@ class ModelParallelTransformerLM(nn.Module):
         assert config.num_layers == 2
         self.stage0_device = torch.device(config.model_parallel_devices[0])
         self.stage1_device = torch.device(config.model_parallel_devices[1])
-        self.stage0_token_embedding = nn.Embedding(vocab_size, config.embedding_size)
-        self.stage0_position_embedding = nn.Embedding(config.block_size, config.embedding_size)
-        self.stage0_block = TransformerBlock(config.embedding_size, config.hidden_size, config.num_heads)
-        self.stage1_block = TransformerBlock(config.embedding_size, config.hidden_size, config.num_heads)
-        self.stage1_ln = nn.LayerNorm(config.embedding_size)
-        self.stage1_lm_head = nn.Linear(config.embedding_size, vocab_size)
+
+        self.stage0_token_embedding = nn.Embedding(
+            vocab_size,
+            config.embedding_size
+        ).to(self.stage0_device)
+
+        self.stage0_position_embedding = nn.Embedding(
+            config.block_size,
+            config.embedding_size
+        ).to(self.stage0_device)
+
+        self.stage0_block = TransformerBlock(
+            config.embedding_size,
+            config.hidden_size,
+            config.num_heads
+        ).to(self.stage0_device)
+
+
+        self.stage1_block = TransformerBlock(
+            config.embedding_size,
+            config.hidden_size,
+            config.num_heads
+        ).to(self.stage1_device)
+
+        self.stage1_ln = nn.LayerNorm(
+            config.embedding_size
+        ).to(self.stage1_device)
+
+        self.stage1_lm_head = nn.Linear(
+            config.embedding_size,
+            vocab_size
+        ).to(self.stage1_device)
 
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
@@ -197,6 +223,7 @@ class ModelParallelTransformerLM(nn.Module):
             device, equal to what `TransformerLM.forward` returns for the same
             weights and inputs.
         """
+        input_ids = input_ids.to(self.stage0_device)
         positions = torch.arange(input_ids.size(1), device=self.stage0_device)
         x = self.stage0_token_embedding(input_ids) + self.stage0_position_embedding(
             positions
@@ -507,8 +534,9 @@ class SequenceParallelLayerNorm(nn.Module):
         ):
             local_x = x.to(device)
             local_norm = layer_norm(local_x)
-            partial_norms.append(local_norm)
-        norm = torch.cat(partial_norms, dim=1).to(self.output_device)
+            partial_norms.append(local_norm.to(self.output_device))
+
+        norm = torch.cat(partial_norms, dim=1)
         return norm
 
 
@@ -622,8 +650,8 @@ class AllParallelTransformerLM(nn.Module):
 
         # TODO implement: put the two embeddings of stage 0 on stage 0's
         # device, as in ModelParallelTransformerLM.
-        self.stage0_token_embedding = nn.Embedding(vocab_size, config.embedding_size)
-        self.stage0_position_embedding = nn.Embedding(config.block_size, config.embedding_size)
+        self.stage0_token_embedding = nn.Embedding(vocab_size, config.embedding_size).to(self.stage0_device)
+        self.stage0_position_embedding = nn.Embedding(config.block_size, config.embedding_size).to(self.stage0_device)
 
         # TODO implement: build one combined-parallel block per stage, telling
         # each block which stage device its output belongs on.
@@ -633,7 +661,7 @@ class AllParallelTransformerLM(nn.Module):
         # TODO implement: build the final sequence-parallel layer norm and the
         # LM head of stage 1 on stage 1's device.
         self.stage1_ln = SequenceParallelLayerNorm(config.embedding_size, config, self.stage1_device)
-        self.stage1_lm_head = nn.Linear(config.embedding_size, vocab_size)
+        self.stage1_lm_head = nn.Linear(config.embedding_size, vocab_size).to(self.stage1_device)
 
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
@@ -647,6 +675,7 @@ class AllParallelTransformerLM(nn.Module):
             device, equal to what `TransformerLM.forward` returns for the same
             weights and inputs.
         """
+        input_ids = input_ids.to(self.stage0_device)
         positions = torch.arange(input_ids.size(1), device=self.stage0_device)
         x = self.stage0_token_embedding(input_ids) + self.stage0_position_embedding(
             positions
@@ -1023,7 +1052,7 @@ def manual_data_parallel_step(
         # storing worker grads and losses
         worker_grads =  [param.grad for param in worker_model.parameters()]
         partial_gradients.append(worker_grads)
-        shard_losses.append(worker_loss)
+        shard_losses.append(worker_loss.item())
 
     # setting model grad as the avg gradients from all workers and doing optimization step
     for param, worker_grads in zip(model.parameters(), zip(*partial_gradients)): # partial_gradients : [worker1_grads, worker2_grads...]

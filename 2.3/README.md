@@ -172,6 +172,30 @@ As before, the losses and the perplexity should be identical to your `--parallel
 **Question:** Take two devices and a two-layer MLP. Tensor parallelism puts half of layer 1 and half of layer 2 on each device, so both devices work on every layer. Model parallelism would instead put layer 1 on device 0 and layer 2 on device 1. Both use two devices and both cut the parameters per device in half, so what does the tensor-parallel split give you over the model-parallel split? Think about what each device is doing while the other one is busy.
 
 **Answer:**
+From tensor parallelism we would get better hardware utilization.
+
+Since we're splitting each layer between the devices, MLP computation happens in parallel.
+The computation flow of tensor parallelism would roughly look like :
+
+                    ----> device_1 ----                         ----> device_1 ----
+mlp1_x_activations |                   ---> mlp2_x_activations |                    ---> output
+                    ----> device_2 ----                         ----> device_2 ----
+
+So both devices are working in parallel while we "pay" by communicate the results 2 times to the output device.
+
+In contrast, Model parallelism would split the entire model layout by the 2 devices.
+Device 1 gets layer 1 and device 2 gets layer 2. While device 1 is working, device 2 sits idly by.
+After device 1 finishes, its results are moved to device 2, and we start its computations.
+The computation flow of model parallelism would roughly look like :
+
+mlp1_x_activations ---> device 1 (device 2 is idle) ----> mlp2_x_activations ----> device 2 ----> output  
+
+Pipeline scheduling across multiple microbatches can reduce model parallelism’s idle time but will still get some bubbles
+(idle time for some devices).
+
+This question was answered with the assumption of 2 MLP blocks. 
+If the intended layout was 1 MLP block with 2 layer the answer is the same while aggregation happening only once
+in tensor parallelism and the scheme would say L1/L2 instead of MLP1/MLP2.
 
 ### TODO 4: Sequence parallelism
 
@@ -273,6 +297,20 @@ If you increase the sequence size (modern LLMs support up to 100,000's of sequen
 
 **Answer:**
 
+Data parallelism: When the full model and its training state fit on each GPU, 
+and we want higher training throughput by processing batch shards in parallel.
+
+Model parallelism: When the whole model does not fit on one GPU but some layer of group of consecutive layers do, 
+we distribute them across GPUs.
+
+Tensor parallelism: When individual layers are too large for one GPU, or we want to parallel computation for that layer, 
+and fast interconnects make splitting their computation across GPUs worthwhile.
+
+Sequence parallelism: When activations won't fit on one GPU, particularly in long sequences, 
+so we distribute token positions for **tokenwise** operations across several GPUs.
+
+Combination: When we need several splits to fit the model and activations, 
+while also using data-parallel replicas to increase training throughput.
 
 ## Lab debrief
 **Question:** We're interested in any thoughts you have about this lab so that we can improve this lab for later years, and to inform later labs for this year. Please list any issues that arose or comments you have to improve the lab. Useful things to comment on include the following, but you're not restricted to these:
