@@ -177,9 +177,12 @@ From tensor parallelism we would get better hardware utilization.
 Since we're splitting each layer between the devices, MLP computation happens in parallel.
 The computation flow of tensor parallelism would roughly look like :
 
-                    ----> device_1 ----                         ----> device_1 ----
-mlp1_x_activations |                   ---> mlp2_x_activations |                    ---> output
-                    ----> device_2 ----                         ----> device_2 ----
+```text
+                     ----> device_1 ----                         ----> device_1 ----
+mlp1_x_activations --|                   |--> mlp2_x_activations --|                   |--> output
+                     ----> device_2 ----                         ----> device_2 ----
+```
+
 
 So both devices are working in parallel while we "pay" by communicate the results 2 times to the output device.
 
@@ -193,6 +196,7 @@ mlp1_x_activations ---> device 1 (device 2 is idle) ----> mlp2_x_activations ---
 Pipeline scheduling across multiple microbatches can reduce model parallelism’s idle time but will still get some bubbles
 (idle time for some devices).
 
+**Note**:
 This question was answered with the assumption of 2 MLP blocks. 
 If the intended layout was 1 MLP block with 2 layer the answer is the same while aggregation happening only once
 in tensor parallelism and the scheme would say L1/L2 instead of MLP1/MLP2.
