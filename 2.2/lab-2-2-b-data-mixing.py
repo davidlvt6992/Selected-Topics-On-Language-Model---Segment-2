@@ -115,9 +115,12 @@ def make_hand_designed_mixes() -> dict[str, dict[str, float]]:
     """
     mixes = {
         "uniform": make_mix(stories=0.20, wiki=0.20, math=0.20, code=0.20, web=0.20),
-        # TODO COMPLETE (1)
+        "web_to_stories": make_mix(stories=0.40, wiki=0.20, math=0.20, code=0.20, web=0.0),
+        "web_to_wiki": make_mix(stories=0.20, wiki=0.40, math=0.20, code=0.20, web=0.0),
+        "web_to_math": make_mix(stories=0.20, wiki=0.20, math=0.40, code=0.20, web=0.0),
+        "web_to_code": make_mix(stories=0.20, wiki=0.20, math=0.20, code=0.40, web=0.0),
     }
-    raise NotImplementedError("TODO 1")
+    return mixes
 
 
 def sample_random_mixes(num_mixes: int, seed: int) -> list[dict[str, float]]:
@@ -135,8 +138,10 @@ def sample_random_mixes(num_mixes: int, seed: int) -> list[dict[str, float]]:
     rng = np.random.default_rng(seed)
     mixes = []
 
-    # TODO COMPLETE (2)
-    raise NotImplementedError("TODO 2")
+    for i in range(num_mixes):
+        weights = rng.dirichlet(np.ones(len(DOMAINS)))
+        mix = {domain: float(weight) for domain, weight in zip(DOMAINS, weights)}
+        mixes.append(mix)
 
     return mixes
 
@@ -159,14 +164,17 @@ def fit_mixture_model(results: list[dict], include_interactions: bool) -> Mixtur
         and whose include_interactions matches the argument.
     """
     # TODO COMPLETE (4)
-    assert not include_interactions, "Delete this only when instructed to"
 
     features, _ = make_feature_matrix(
         [result["mix"] for result in results], include_interactions
     )
 
     # TODO COMPLETE (3)
-    raise NotImplementedError("TODO 3")
+    #the losses we measured are the targets
+    losses = np.array([result["loss"] for result in results], dtype=float)
+    #least squares find the coefficients that make features @ coefficients as close as possible to the losses
+    coefficients, _, _, _ = np.linalg.lstsq(features, losses, rcond=None)
+    return MixtureModel(coefficients=coefficients, include_interactions=include_interactions)
 
 
 def make_mix(**weights: float) -> dict[str, float]:

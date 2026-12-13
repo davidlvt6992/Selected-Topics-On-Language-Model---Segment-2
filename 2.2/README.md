@@ -79,21 +79,27 @@ Recall the lecture and the content you read about the sources of noise in web-sc
 **Question:** Ideally, datasets would be full of clean training data. However, this is usually not the case. List 3 causes that would leave junk in a corpus that is scraped, extracted and assembled automatically. For each one, present an example for how the resulting documents would look like.
 
 **Answer:**
-1.  Markups and Boilerplates :
-    website headers, navigation bars, footers, copyright notices, cookie banners, ad copy, email signatures etc.
-Examples in dirty_dataset :
-- " \n404 Not Found "
-- " Home | About | Contact | Login | Sign up | Subscribe | Privacy policy | Terms of service"} "
-- 
+1. Markups and Boilerplates :
+    website headers, navigation bars, footers, copyright notices, cookie banners, ad copy, email signatures
     and standard legal disclaimers.
-2. Deduplicats : Duplicated wording and phrases that don't contribute to semantic meaning after seeing it for the first time.
-E.G : "Written by:" segment in news articles, Same exact URL addresses or addresses #kind of the same url also
+Examples in dirty_dataset :
+- "404 Not Found"
+- "Home | About | Contact | Login | Sign up | Subscribe | Privacy policy | Terms of service"
+- stories inside html tags like <div class="story-body"> <p> ...
+
+2. Duplicates : Duplicated wording and phrases that don't contribute to semantic meaning after seeing it for the first time.
+E.G : "Written by:" segment in news articles, same exact URL addresses (or kind of the same url)
 Examples in dirty_dataset :
 - Same stories (Lily & Tom)
-- Same wording prefix and suffix ("Once upon a time"). In this case, repetition might be useful to learn that correct distribution,
+- Same wording prefix and suffix ("Once upon a time"). In this case, repetition might be useful to learn the correct distribution,
 a lot of stories begin with "Once upon a time" but this can be learned without that many examples.
 
-3. Quality : Gibberish, foul / curse words, adverditmends & commercials (application dependent)
+3. Quality : Gibberish, foul / curse words, advertisements & commercials (application dependent)
+Examples in dirty_dataset :
+- gibberish like "vnnqv tmruiop qwerwkvnn xzb"
+- commercials in all caps "BUY NOW! LIMITED TIME OFFER! CLICK HERE..."
+- broken chars like "â€œ" instead of quotes
+
 
 #### TODO 2: Three cleaning strategies
 
@@ -116,21 +122,12 @@ python test_2_2_a.py 2
 **Question:** What are your three strategies (in one line each), and what do you expect each of them to remove? Which strategy do you expect to help the most?
 
 **Answer:**
+1. strategy one - remove commercials, files with more than 30% capital letters
+2. strategy two - remove scraped web pages, files that have a navigation menu line (short items separated by | · • / », like "Home | About | Contact | ... | Terms of service") or html tags (404 pages and html stories also have them)
+3. strategy three - length test, remove the smallest 10% of files by number of words
 
-tmp 
+we expect strategy two to help the most, it removes the most files (~6000) and they have nothing to do with stories
 
-1. Length test - remove files less than a fixed characters / phrases (look at c4 and dorma) length
-we can also do statistics and remove files less than 2/3 std from mean length
-
-2. Gibberish removal - do words statistics, remove files with a lot of unique words under the assumption gibberish words
-appear a few times (some threshold) 
-
-3. remove headers or commercials -
-commercials - all caps need to verify
-remove headers - distinct pattern (need to verify)
-
-
-4. de-duplication (?)
 
 #### TODO 3: Running the comparison
 
@@ -143,6 +140,16 @@ and read the results table. Note that `no_cleaning` trains on the dirty dataset 
 **Question:** Which strategy helped most, and which (if any) barely moved the loss? Was that what you expected?
 
 **Answer:**
+no_cleaning - 2.818
+strategy_one - 2.771
+strategy_two - 2.757
+strategy_three - 2.804
+
+strategy two helped the most (like we expected), then strategy one.
+strategy three barely moved the loss, short files weren't really the problem, the long junk (commercials, gibberish) still passes the length test.
+
+also - train loss went up when the data was cleaner (2.38 no cleaning, 2.82 strategy two) but valid loss went down,
+junk like repeated commercials is easy to predict so the train loss looks good but it doesn't help on the real stories.
 
 
 #### TODO 4: Getting a low validation loss
@@ -163,6 +170,18 @@ python lab-2-2-a-data-selection.py
 **Question:** What does your final strategy do, and how did the TODO 3 results lead you to it?
 
 **Answer:**
+combine strategy one and two (they worked) + some more filters, drop strategy three (didn't help)
+removing a file if :
+1. it has a navigation menu line or html tags anywhere in it (strategy two)
+2. more than 30% capital letters (strategy one)
+3. broken chars like "â€"
+4. gibberish - less than 10% of the words are common words ("the", "and", "was"...)
+5. doesn't end with . ! ? or a quote - cut in the middle
+6. de-duplication, keep only the first copy
+
+from TODO 3 - each strategy removes only one kind of junk, the pool still had gibberish, broken text and duplicates so we added filters for them.
+keeps 9,898 files (still enough for the 2M tokens budget)
+valid loss 2.650 - better than strategy two (2.757) and below 2.7
 
 
 #### TODO 5: Open questions
@@ -170,10 +189,21 @@ python lab-2-2-a-data-selection.py
 **Question:** Which documents in the pool are ambiguous rather than obviously bad? Give an example for the **content** of such a document and explain.
 
 **Answer:**
+stories inside html, files that start with the header but have a real story inside :
+"Home | About | ... | Terms of service <div class="story-body"> <p>Once upon a time, there was a girl called Jane. She was feeling very miserable..."
+the story itself is exactly the kind of text we want, the problem is only the header and the tags around it.
+we can't edit the text (only keep / drop files) so we drop it and lose a good story, if we keep it the model also learns the html.
+(~1700 files like this in the pool)
+
+also stories that are cut in the middle - the text is good, only the end is missing.
 
 **Question:** Why is it important to compare cleaning strategies under the same token budget?
 
 **Answer:**
+if the budget is not the same, a strategy that keeps more data trains on more tokens = more compute,
+so we can't tell if the loss went down because the data is cleaner or just because the model saw more tokens.
+with the same budget the only thing that changes is which tokens go in, so the difference in the loss comes from the data quality.
+also - in real training the compute is fixed, so the question is what's the best use of the same number of tokens.
 
 
 ## Part b: Data mixing
@@ -256,6 +286,11 @@ Make sure that the random search finds a mixture that is better than all of your
 **Question:** What can you learn about the loss from the mix which yielded better results than your original hard coded mixtures?
 
 **Answer:**
+best random mix - stories=0.02, wiki=0.00, math=0.42, code=0.46, web=0.10 , loss 2.5531 (best hand designed was web_to_math 2.6239)
+
+math and code are almost all of the mix, in the hand designed mixes each one alone was the best and here both are high together
+so maybe they help each other. stories and wiki are almost 0 so they dont help much for this validation set.
+our hand designed mixes only changed one domain at a time so they couldnt get to a mix like this.
 
 
 #### TODO 3: Predicting loss from a mixture
@@ -286,6 +321,12 @@ Note that this model is additive: each domain adds its own amount to the loss, n
 **Question:** Look at the mixture your model selects. Why do you think an additive model end up recommending a mixture of this shape?
 
 **Answer:**
+the additive model picked stories=0.01, wiki=0.01, math=0.90, code=0.07, web=0.01 , loss 2.7228 (worse than uniform 2.7102)
+
+the model is linear so each domain just adds its own amount to the loss. math got the best coefficient
+so the model thinks more math = always better and puts almost everything on math.
+but in reality its not like that, after some point more math doesnt help much (web_to_math with 40% was already good)
+and math works better together with code (best random mix was ~40% math ~40% code), the additive model cant see that so it drops code.
 
 
 #### TODO 4: Adding interactions
@@ -312,16 +353,32 @@ python lab-2-2-b-data-mixing.py
 **Question:** Which pairs got the strongest coefficients, and does the strongest one make sense to you? How does the mixture selected by the interaction model compare with the additive one and with uniform?
 
 **Answer:**
+strongest pairs - math*code -1.50 (by far), then wiki*math -0.59, stories*math -0.50, math*web -0.48. the only positive one is code*web +0.15
+math*code makes sense, its what we saw in the random search (best mix was ~40% math ~40% code) and math and code are kind of the same skill (logic, step by step reasoning) so they help each other.
+
+the interaction model picked stories=0.00, wiki=0.02, math=0.38, code=0.59, web=0.00 , loss 2.4961
+much better than the additive one (2.7228) and uniform (2.7160), and also better than the best random mix (2.5531).
+the additive model put everything on math, this one splits between math and code because now it knows they work together.
+also the error on held-out went down a lot (MAE 0.035 -> 0.004) so the interactions really explain the loss.
+
 
 #### TODO 5: Open questions
 
 **Question:** Which domains were upweighted by the best mixture? Do you think this is global (i.e., will hold for other validation datasets)?
 
 **Answer:**
+math and code went up a lot (~0.38 math, ~0.59 code), stories wiki and web went down to almost 0.
+i dont think its global, the best mix depends on what the validation set looks like. here math and code help the most,
+but if the validation was stories (like tinystories in part a) the stories domain would probably be the most important.
+the math*code helping each other might hold in other cases too, but the exact weights are only good for this validation set.
 
 **Question:** What would change if a new domain were added to the training mix after the mixture was tuned?
 
 **Answer:**
+the mix was tuned for 5 domains so its not optimal anymore, we have to tune again.
+the new domain takes some of the budget (fixed compute) so the other domains get less tokens,
+and it can have interactions with the old domains (help them or compete with them) that we didnt measure.
+so we need to run new mixes with the new domain and fit the model again (with more pairs now, 6 domains = 15 pairs instead of 10).
 
 
 ## Lab debrief
@@ -331,6 +388,9 @@ python lab-2-2-b-data-mixing.py
 * Was it clear (at least after you completed the lab) what the points of the exercises were?
 
 **Answer:**
+- length was ok, part a took longer because of the training runs (needs a gpu, we ran it on mac mps)
+- the point was clear after finishing, cleaning matters even with the same token budget and the mix matters a lot (math+code)
+- would be nice to know what the validation set in part b is, we had to guess from the results
 
 ## Submission
 

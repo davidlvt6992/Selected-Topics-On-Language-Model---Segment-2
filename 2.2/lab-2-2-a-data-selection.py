@@ -171,8 +171,19 @@ def clean_strategy_one(texts: list[str]) -> list[str]:
         unchanged.
     """
     # TODO COMPLETE (2)
-    raise NotImplementedError("TODO 2")
+    #remove commercials by counting the percentage of capital letters in the text and removing those with more than 30% capital letters
+    cleaned_texts = []
+    for text in texts:
+        if len(text) == 0:
+            continue
+        capital_letters = sum(1 for c in text if c.isupper())
+        if capital_letters / len(text) < 0.3:
+            cleaned_texts.append(text)
+    return cleaned_texts
 
+
+NAV_LINE = re.compile(r"^[^\n]*?(\s[|·•/»]\s[^\n]*?){3,}$", re.MULTILINE)
+HTML_TAG = re.compile(r"</?[a-zA-Z][^>]*>")
 
 def clean_strategy_two(texts: list[str]) -> list[str]:
     """Remove bad documents from the candidate pool with your second strategy.
@@ -188,7 +199,17 @@ def clean_strategy_two(texts: list[str]) -> list[str]:
         unchanged.
     """
     # TODO COMPLETE (2)
-    raise NotImplementedError("TODO 2")
+    #remove scraped web pages: documents with a navigation menu
+    #(a line of short items separated by | · • / ») or html tags
+
+    cleaned_texts = []
+    for text in texts:
+        if NAV_LINE.search(text) is not None or HTML_TAG.search(text) is not None:
+            continue
+        cleaned_texts.append(text)
+    return cleaned_texts
+
+
 
 
 def clean_strategy_three(texts: list[str]) -> list[str]:
@@ -205,8 +226,16 @@ def clean_strategy_three(texts: list[str]) -> list[str]:
         unchanged.
     """
     # TODO COMPLETE (2)
-    raise NotImplementedError("TODO 2")
-
+    #remove small documents by counting the number of words in the text and removing the smallest 10% of documents
+    cleaned_texts = []
+    if len(texts) == 0:
+        return cleaned_texts
+    word_counts = [len(text.split()) for text in texts]
+    threshold = sorted(word_counts)[int(len(word_counts) * 0.1)]
+    for text in texts:
+        if len(text.split()) > threshold:
+            cleaned_texts.append(text)
+    return cleaned_texts
 
 def clean_final_strategy(texts: list[str]) -> list[str]:
     """Apply a strategy that beats the validation loss of each earlier strategy.
@@ -224,7 +253,40 @@ def clean_final_strategy(texts: list[str]) -> list[str]:
         unchanged.
     """
     # TODO COMPLETE (4)
-    raise NotImplementedError("TODO 4")
+    #combine the filters that worked (strategy one and two) and add a few more simple filters
+    #strategy three is not used since it barely changed the loss
+    common_words = ["the", "a", "and", "to", "was", "he", "she", "it", "of", "in", "they", "said"]
+    seen_texts = set()
+    cleaned_texts = []
+    for text in texts:
+        #skip empty texts
+        if len(text.strip()) == 0:
+            continue
+        #remove website pages and html (same as strategy two)
+        if NAV_LINE.search(text) is not None or HTML_TAG.search(text) is not None:
+            continue
+        #remove commercials with more than 30% capital letters (same as strategy one)
+        capital_letters = sum(1 for c in text if c.isupper())
+        if capital_letters / len(text) >= 0.3:
+            continue
+        #remove texts with broken characters
+        if "â€" in text or "Ã" in text:
+            continue
+        #remove gibberish: in normal english, many of the words are common words like "the" and "and"
+        words = text.lower().split()
+        common_count = sum(1 for word in words if word in common_words)
+        if common_count / len(words) < 0.1:
+            continue
+        #remove texts that were cut in the middle of a sentence
+        last_char = text.strip()[-1]
+        if last_char not in ".!?\"'":
+            continue
+        #6. remove duplicates, keep only the first copy of each text
+        if text in seen_texts:
+            continue
+        seen_texts.add(text)
+        cleaned_texts.append(text)
+    return cleaned_texts
 
 
 CLEANING_STRATEGIES = {
